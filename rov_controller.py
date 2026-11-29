@@ -35,7 +35,6 @@ class ROVController:
         if not self.master:
             raise RuntimeError("Önce connect() metodunu çağırmalısınız.")
 
-        # ArduSub'da Depth Hold modu MAVLink içinde ALT_HOLD olarak tanımlıdır
         mode_aliases = {
             "DEPTHHOLD": "ALT_HOLD",
             "DEPTH_HOLD": "ALT_HOLD",
