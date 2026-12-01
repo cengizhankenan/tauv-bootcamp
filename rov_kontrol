@@ -1,0 +1,101 @@
+import time
+from pymavlink import mavutil
+
+
+class ROVController:
+    # ArduSub'da Depth Hold modu MAVLink tarafında ALT_HOLD olarak geçer
+    MODE_MAP = {
+        "depthold": "ALT_HOLD",
+        "depth_hold": "ALT_HOLD",
+        "stabilized": "STABILIZE",
+        "stabilize": "STABILIZE",
+        "manual": "MANUAL",
+    }
+
+    def __init__(self, connection_string: str = "udp:127.0.0.1:14550"):
+        self.connection_string = connection_string
+        self.master = None
+
+    def connect(self):
+        """Simülasyona veya araca bağlanır ve ilk heartbeat'i bekler."""
+        print(f"Bağlanılıyor: {self.connection_string}")
+        self.master = mavutil.mavlink_connection(self.connection_string)
+        self.master.wait_heartbeat()
+        print(
+            f"Bağlantı başarılı! (System: {self.master.target_system}, "
+            f"Component: {self.master.target_component})"
+        )
+
+    def send_heartbeat(self):
+        """Yer kontrol istasyonu (GCS) olarak araca heartbeat sinyali gönderir."""
+        if not self.master:
+            raise RuntimeError("Önce connect() metodunu çağırmalısınız.")
+        self.master.mav.heartbeat_send(
+            mavutil.mavlink.MAV_TYPE_GCS,
+            mavutil.mavlink.MAV_AUTOPILOT_INVALID,
+            0,
+            0,
+            0,
+        )
+        print("Heartbeat gönderildi.")
+
+    def set_mode(self, mode_name: str):
+        """Uçuş modunu değiştirir (depthold, stabilized, manual)."""
+        if not self.master:
+            raise RuntimeError("Önce connect() metodunu çağırmalısınız.")
+
+        normalized = mode_name.strip().lower()
+        ardusub_mode = self.MODE_MAP.get(normalized, mode_name.upper())
+
+        mode_mapping = self.master.mode_mapping()
+        if ardusub_mode not in mode_mapping:
+            raise ValueError(
+                f"Geçersiz mod: {mode_name}. Desteklenenler: {list(mode_mapping.keys())}"
+            )
+
+        mode_id = mode_mapping[ardusub_mode]
+        self.master.set_mode(mode_id)
+
+        # Mod değişim onayını (ACK) bekle
+        ack = self.master.recv_match(type="COMMAND_ACK", blocking=True, timeout=3)
+        print(f"Mod değiştirildi -> {ardusub_mode} (ACK: {ack.result if ack else 'Yok'})")
+
+    def arm(self):
+        """Aracı arm eder (motorları aktif hale getirir)."""
+        if not self.master:
+            raise RuntimeError("Önce connect() metodunu çağırmalısınız.")
+        self.master.arducopter_arm()
+        self.master.motors_armed_wait()
+        print("Araç ARM edildi.")
+
+    def disarm(self):
+        """Aracı disarm eder (motorları devre dışı bırakır)."""
+        if not self.master:
+            raise RuntimeError("Önce connect() metodunu çağırmalısınız.")
+        self.master.arducopter_disarm()
+        self.master.motors_disarmed_wait()
+        print("Araç DISARM edildi.")
+
+
+if __name__ == "__main__":
+    # MAVProxy varsayılan olarak 14550 portunu QGroundControl'e verir.
+    # QGroundControl açıkken çakışma olmaması için MAVProxy'ye ikinci bir çıkış ekleyebilir
+    # veya doğrudan TCP 5762 / 5763 portuna bağlanabilirsin:
+    rov = ROVController("tcp:127.0.0.1:5762")
+
+    rov.connect()
+    rov.send_heartbeat()
+
+    rov.set_mode("stabilized")
+    time.sleep(1)
+
+    rov.set_mode("depthold")
+    time.sleep(1)
+
+    rov.set_mode("manual")
+    time.sleep(1)
+
+    rov.arm()
+    time.sleep(2)
+    rov.disarm()
+    
